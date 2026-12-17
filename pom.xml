@@ -20,19 +20,6 @@
 		<java.version>17</java.version> <!-- Spring Boot 4 exige no mínimo Java 17 -->
 	</properties>
 
-	<!-- O Dependency Management resolve o erro de 'version is missing' -->
-	<dependencyManagement>
-		<dependencies>
-			<dependency>
-				<groupId>org.springframework.ai</groupId>
-				<artifactId>spring-ai-bom</artifactId>
-				<version>2.0.1</version>
-				<type>pom</type>
-				<scope>import</scope>
-			</dependency>
-		</dependencies>
-	</dependencyManagement>
-
 	<dependencies>
 		<!-- Starter Web para endpoints REST -->
 		<dependency>
@@ -40,10 +27,11 @@
 			<artifactId>spring-boot-starter-web</artifactId>
 		</dependency>
 
-		<!-- Starter Oficial do Ollama para Spring AI 2.0 (Gerenciado pelo BOM acima) -->
+		<!-- Modelo de chat local servido pelo Ollama -->
 		<dependency>
-			<groupId>org.springframework.ai</groupId>
-			<artifactId>spring-ai-starter-model-ollama</artifactId>
+			<groupId>dev.langchain4j</groupId>
+			<artifactId>langchain4j-ollama</artifactId>
+			<version>1.25.0</version>
 		</dependency>
 
 		<!-- Starter de Testes do Spring Boot -->
@@ -52,6 +40,7 @@
 			<artifactId>spring-boot-starter-test</artifactId>
 			<scope>test</scope>
 		</dependency>
+
 	</dependencies>
 
 	<build>

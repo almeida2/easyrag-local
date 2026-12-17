@@ -1,12 +1,14 @@
 package com.fatec.easyrag_local.service;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.client.ChatClient;
+import dev.langchain4j.model.chat.ChatModel;
+import org.mockito.ArgumentCaptor;
 import org.springframework.web.client.ResourceAccessException;
 
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.ArgumentMatchers.anyString;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -18,9 +20,7 @@ class ServicoDeRecuperacaoTests {
     private final ServicoDeRecuperacao servicoDeRecuperacao = criarServicoDeRecuperacao();
 
     private static ServicoDeRecuperacao criarServicoDeRecuperacao() {
-        ChatClient.Builder chatClientBuilder = mock(ChatClient.Builder.class);
-        when(chatClientBuilder.build()).thenReturn(mock(ChatClient.class));
-        return new ServicoDeRecuperacao(new ServicoDeIndexacao(), chatClientBuilder);
+        return new ServicoDeRecuperacao(new ServicoDeIndexacao(), mock(ChatModel.class));
     }
 
     @Test
@@ -33,28 +33,64 @@ class ServicoDeRecuperacaoTests {
     }
 
     @Test
-    void retornaTodaBaseQuandoNaoHaCorrespondencias() {
-        String contexto = servicoDeRecuperacao.buscarContexto("assunto desconhecido");
+    void trataAcentosEPontuacaoAoEncontrarDocumento() {
+        String contexto = servicoDeRecuperacao.buscarContexto("Qual é a POLÍTICA de reembolso da XYZ?");
 
-        assertTrue(contexto.contains("A empresa XYZ foi fundada em 2010"));
-        assertTrue(contexto.contains("O suporte técnico da XYZ"));
+        assertEquals(
+                "A política de reembolso da XYZ permite cancelamentos com estorno total em até 15 dias após a compra.",
+                contexto);
     }
 
     @Test
-    void relancaResourceAccessExceptionComContextoQuandoChatClientFalha() {
-        ChatClient chatClient = mock(ChatClient.class, RETURNS_DEEP_STUBS);
-        ChatClient.Builder chatClientBuilder = mock(ChatClient.Builder.class);
-        when(chatClientBuilder.build()).thenReturn(chatClient);
+    void retornaContextoVazioQuandoNaoHaCorrespondencias() {
+        String contexto = servicoDeRecuperacao.buscarContexto("assunto desconhecido");
+
+        assertEquals("", contexto);
+    }
+
+    @Test
+    void retornaFallbackSemConsultarModeloQuandoNaoHaContexto() {
+        ChatModel chatModel = mock(ChatModel.class);
+        ServicoDeRecuperacao servico = new ServicoDeRecuperacao(
+                new ServicoDeIndexacao(), chatModel);
+
+        assertEquals(
+                "Não possui essa informação.",
+                servico.responderComContexto("qual a capital da França?"));
+        verifyNoInteractions(chatModel);
+    }
+
+    @Test
+    void enviaContextoRelevanteEPropagaRespostaDoModelo() {
+        ChatModel chatModel = mock(ChatModel.class);
+        when(chatModel.chat(anyString())).thenReturn("A empresa permite reembolso em até 15 dias.");
+        ServicoDeRecuperacao servico = new ServicoDeRecuperacao(
+                new ServicoDeIndexacao(), chatModel);
+        String pergunta = "Qual é a política de reembolso da empresa XYZ?";
+
+        String resposta = servico.responderComContexto(pergunta);
+
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(chatModel).chat(prompt.capture());
+        assertTrue(prompt.getValue().contains(pergunta));
+        assertTrue(prompt.getValue().contains(
+                "A política de reembolso da XYZ permite cancelamentos com estorno total em até 15 dias após a compra."));
+        assertEquals("A empresa permite reembolso em até 15 dias.", resposta);
+    }
+
+    @Test
+    void propagaResourceAccessExceptionQuandoChatModelFalha() {
+        ChatModel chatModel = mock(ChatModel.class);
 
         ResourceAccessException causa = new ResourceAccessException("Connection refused");
-        when(chatClient.prompt().user(anyString()).call().content()).thenThrow(causa);
+        when(chatModel.chat(anyString())).thenThrow(causa);
 
         ServicoDeRecuperacao servico = new ServicoDeRecuperacao(
-                new ServicoDeIndexacao(), chatClientBuilder);
+                new ServicoDeIndexacao(), chatModel);
 
         ResourceAccessException exception = assertThrows(
                 ResourceAccessException.class,
-                () -> servico.responderComContexto("pergunta"));
+                () -> servico.responderComContexto("política de reembolso"));
 
         assertEquals(causa, exception);
     }

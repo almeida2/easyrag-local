@@ -2,74 +2,97 @@ package com.fatec.easyrag_local.service;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.springframework.ai.chat.client.ChatClient;
+import dev.langchain4j.model.chat.ChatModel;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.ResourceAccessException;
 
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
 public class ServicoDeRecuperacao {
 
+    private static final String RESPOSTA_SEM_INFORMACAO = "Não possui essa informação.";
+    private static final Set<String> PALAVRAS_IGNORADAS = Set.of(
+            "a", "ao", "aos", "as", "com", "da", "das", "de", "do", "dos",
+            "e", "em", "foi", "na", "nas", "no", "nos", "o", "os", "para",
+            "por", "qual", "quando", "que", "um", "uma");
+
     private Logger logger = LogManager.getLogger(this);
 
     private final ServicoDeIndexacao servicoDeIndexacao;
-    private final ChatClient chatClient;
+    private final ChatModel chatModel;
 
     public ServicoDeRecuperacao(
             ServicoDeIndexacao servicoDeIndexacao,
-            ChatClient.Builder chatClientBuilder) {
+            ChatModel chatModel) {
         this.servicoDeIndexacao = servicoDeIndexacao;
-        this.chatClient = chatClientBuilder.build();
+        this.chatModel = chatModel;
     }
 
     public String buscarContexto(String pergunta) {
         logger.info(">>>>>> servico de recuperacao - busca por palavra chave iniciada");
-        String query = pergunta.toLowerCase();
-        List<String> documentosIndexados = servicoDeIndexacao.obterDocumentosIndexados();
-        List<String> correspondencias = documentosIndexados.stream()
-                .filter(documento -> {
-                    for (String palavra : query.split(" ")) {
-                        if (palavra.length() > 3 && documento.toLowerCase().contains(palavra)) {
-                            return true;
-                        }
-                    }
-                    return false;
-                })
-                .collect(Collectors.toList());
-
-        if (correspondencias.isEmpty()) {
-            return String.join("\n", documentosIndexados);
+        Set<String> termosPergunta = extrairTermos(pergunta);
+        if (termosPergunta.isEmpty()) {
+            return "";
         }
-        return String.join("\n", correspondencias);
+
+        int maiorPontuacao = 0;
+        List<String> documentosMaisRelevantes = new ArrayList<>();
+        for (String documento : servicoDeIndexacao.obterDocumentosIndexados()) {
+            Set<String> termosDocumento = extrairTermos(documento);
+            int pontuacao = (int) termosPergunta.stream().filter(termosDocumento::contains).count();
+            if (pontuacao > maiorPontuacao) {
+                maiorPontuacao = pontuacao;
+                documentosMaisRelevantes.clear();
+                documentosMaisRelevantes.add(documento);
+            } else if (pontuacao > 0 && pontuacao == maiorPontuacao) {
+                documentosMaisRelevantes.add(documento);
+            }
+        }
+
+        return String.join("\n", documentosMaisRelevantes);
     }
 
     public String responderComContexto(String pergunta) {
         logger.info(">>>>>> servico de recuperacao - geracao iniciada para pergunta: {}", pergunta);
         String contextoRecuperado = buscarContexto(pergunta);
+        if (contextoRecuperado.isBlank()) {
+            return RESPOSTA_SEM_INFORMACAO;
+        }
+
         String templatePrompt = """
-                Você é um assistente virtual prestativo e preciso.
-                Utilize estritamente as informações fornecidas no bloco de contexto abaixo para responder à pergunta do usuário.
-                Se a resposta não puder ser encontrada no contexto, diga apenas que não possui essa informação.
+                Com base no texto a seguir, responda à pergunta do usuário em português, de forma direta.
 
-                [CONTEXTO]
+                Texto:
                 %s
 
-                [PERGUNTA]
+                Pergunta:
                 %s
 
-                [RESPOSTA]
+                Resposta:
                 """
                 .formatted(contextoRecuperado, pergunta);
 
-        try {
-            return chatClient.prompt()
-                    .user(templatePrompt)
-                    .call()
-                    .content();
-        } catch (Exception exception) {
-            throw exception;
+        return chatModel.chat(templatePrompt);
+    }
+
+    private Set<String> extrairTermos(String texto) {
+        String normalizado = Normalizer.normalize(texto.toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "")
+                .replaceAll("[^\\p{L}\\p{N}]+", " ")
+                .trim();
+
+        if (normalizado.isEmpty()) {
+            return Set.of();
         }
+
+        return Arrays.stream(normalizado.split("\\s+"))
+                .filter(termo -> termo.length() > 2 && !PALAVRAS_IGNORADAS.contains(termo))
+                .collect(Collectors.toSet());
     }
 }
