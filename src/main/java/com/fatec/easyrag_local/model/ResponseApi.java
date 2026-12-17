@@ -1,4 +1,4 @@
-package com.fatec.easyrag_local.service;
+package com.fatec.easyrag_local.model;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 

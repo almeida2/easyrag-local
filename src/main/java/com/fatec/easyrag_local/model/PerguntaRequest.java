@@ -1,4 +1,4 @@
-package com.fatec.easyrag_local.dto;
+package com.fatec.easyrag_local.model;
 
 public class PerguntaRequest {
     private String perguntar;
